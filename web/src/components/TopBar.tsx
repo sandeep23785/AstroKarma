@@ -1,9 +1,9 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { useNavigate, useMatch } from 'react-router-dom'
 import { useCharts } from '../store/useCharts'
 import { useToast } from '../store/useToast'
 import { exportChartDoc } from '../lib/exportDoc'
-import { drive, type DriveStatus } from '../lib/api'
+import { getDriveToken, hasDriveToken } from '../lib/firebase'
 
 export function TopBar() {
   const navigate = useNavigate()
@@ -13,25 +13,19 @@ export function TopBar() {
   const chart = useCharts((s) => (chartId ? s.charts.find((c) => c.id === chartId) : undefined))
   const flash = useToast((s) => s.flash)
 
-  const [driveStatus, setDriveStatus] = useState<DriveStatus | null>(null)
-  useEffect(() => {
-    drive.status().then(setDriveStatus).catch(() => setDriveStatus(null))
-  }, [])
+  // Drive access is granted per browser session (a Google popup asks for the
+  // drive.file scope); the token lives in memory for about an hour.
+  const [driveConnected, setDriveConnected] = useState(hasDriveToken())
 
   const connectDrive = async () => {
-    if (!driveStatus?.configured) {
-      flash('Google Drive is not set up yet (no credentials).')
-      return
-    }
     try {
-      const { url } = await drive.authUrl()
-      window.location.href = url
+      await getDriveToken()
+      setDriveConnected(true)
+      flash('Google Drive connected')
     } catch {
-      flash('Could not start Google Drive connection')
+      flash('Could not connect Google Drive')
     }
   }
-
-  const driveConnected = !!driveStatus?.connected
 
   return (
     <header

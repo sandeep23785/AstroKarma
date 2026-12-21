@@ -1,0 +1,60 @@
+rules_version = '2';
+
+// Astro Karma — Firestore security rules.
+//
+//   allowlist/{uid}               one empty document per Google account allowed in.
+//                                 Added by hand in the Firebase console; the app can
+//                                 only check its own entry, never write one.
+//   users/{uid}                   profile ({ seeded: true } once samples were added)
+//   users/{uid}/charts/{chartId}  that account's charts, note included
+//
+// Every account sees only its own data, and only once it is on the allowlist.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(uid) {
+      return signedIn() && request.auth.uid == uid;
+    }
+
+    function allowed() {
+      return signedIn()
+        && exists(/databases/$(database)/documents/allowlist/$(request.auth.uid));
+    }
+
+    function validChart() {
+      let d = request.resource.data;
+      return d.keys().hasOnly(['name', 'date', 'place', 'ascSign', 'houses', 'computed',
+                               'positions', 'vargas', 'note', 'savedAt', 'createdAt', 'updatedAt'])
+        && d.name is string && d.name.size() <= 200
+        && d.date is string && d.date.size() <= 100
+        && d.place is string && d.place.size() <= 300
+        && d.ascSign is int && d.ascSign >= 1 && d.ascSign <= 12
+        && d.houses is list && d.houses.size() == 12
+        && d.vargas is map
+        && d.note is string && d.note.size() <= 500000;
+    }
+
+    match /allowlist/{uid} {
+      allow get: if isOwner(uid);
+      allow list, write: if false;
+    }
+
+    match /users/{uid} {
+      allow read, write: if allowed() && isOwner(uid);
+
+      match /charts/{chartId} {
+        allow read, delete: if allowed() && isOwner(uid);
+        allow create, update: if allowed() && isOwner(uid) && validChart();
+      }
+    }
+
+    // Everything else is closed.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

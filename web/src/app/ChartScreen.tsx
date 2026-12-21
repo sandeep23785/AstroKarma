@@ -4,7 +4,8 @@ import { useCharts, relativeTime } from '../store/useCharts'
 import { useToast } from '../store/useToast'
 import { SIGNS, PMETA, PORDER, signOf, VARGAS, VARGA_LABEL } from '../lib/astro'
 import { NorthIndianChart } from '../components/NorthIndianChart'
-import { drive } from '../lib/api'
+import { getDriveToken } from '../lib/firebase'
+import { uploadToDrive } from '../lib/drive'
 import { chartDocBase64 } from '../lib/exportDoc'
 
 const pillStyle: React.CSSProperties = {
@@ -91,39 +92,29 @@ export function ChartScreen() {
     }
   }
 
-  // Persist the note to the DB, then upload the chart's .doc to Google Drive.
-  // If Drive isn't connected yet, kick off the Google consent flow.
+  // Persist the note to Firestore, then upload the chart's .doc to Google Drive.
+  // Drive access is asked for first (a Google popup the first time in a session),
+  // while the click still counts as a user gesture so the popup isn't blocked.
   const saveToDrive = async () => {
+    let driveReady = true
+    try {
+      await getDriveToken()
+    } catch {
+      driveReady = false
+    }
     try {
       await saveNote(chart.id)
     } catch {
       flash('Could not save note')
       return
     }
-    let st
-    try {
-      st = await drive.status()
-    } catch {
-      flash('Note saved. Could not reach Drive.')
-      return
-    }
-    if (!st.configured) {
-      flash('Note saved. Google Drive is not set up yet.')
-      return
-    }
-    if (!st.connected) {
-      flash('Connecting Google Drive…')
-      try {
-        const { url } = await drive.authUrl()
-        window.location.href = url
-      } catch {
-        flash('Could not start Google Drive connection')
-      }
+    if (!driveReady) {
+      flash('Note saved. Google Drive was not connected.')
       return
     }
     try {
       const doc = await chartDocBase64(chart)
-      await drive.upload(doc)
+      await uploadToDrive(doc)
       flash('Saved to Google Drive · /Astro Karma/charts')
     } catch (e) {
       flash((e as Error).message)
