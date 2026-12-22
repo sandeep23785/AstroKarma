@@ -113,9 +113,9 @@ The live site is https://astrokarma-c03bb.web.app once deployed.
 
 The `mcp` Cloud Function in `functions/` lets Claude read, search, add and edit your charts,
 divisional charts and notes, through a custom connector at `https://astrokarma.sidelab.in/mcp`.
-It signs in with the same Google account and allowlist as the app. It deploys only once the
-project is on the Blaze plan and the repository variable `MCP_CONNECTOR` is `on`; until then
-the workflow deploys the app without it. Setup, tools and tests: [functions/README.md](functions/README.md).
+It signs in with the same Google account and allowlist as the app, and deploys with the app on
+every push to main (the project is on the Blaze plan, which Cloud Functions need). Setup, tools
+and tests: [functions/README.md](functions/README.md).
 
 ## Repository map
 
@@ -128,7 +128,6 @@ AstroKarma/
 ├── .github/workflows/         ← tests on every push/PR, deploy to Firebase on push to main
 ├── web/                       ← the app (React + Vite + TypeScript); web/public/connect.html is the connector sign-in page
 ├── functions/                 ← the Claude connector (MCP server, Cloud Function)
-├── scripts/                   ← deploy helper (app-only config until the connector is switched on)
 ├── api/                       ← old FastAPI backend (not deployed; ephemeris + export script)
 ├── docs/
 │   ├── SPEC.md                ← architecture, data model, API, build phases
