@@ -58,9 +58,10 @@ reference; §2 there describes the current Firebase setup.
 4. **Allow your account:** open the app and sign in. It shows your user ID. In Firestore,
    start a collection named `allowlist` and add a document with that ID (no fields
    needed), then press "I've added it".
-5. **Save to Drive:** in Google Cloud console for the same project, enable the
-   **Google Drive API** (APIs & Services > Library). The first Save to Drive asks you to
-   allow access to files the app creates.
+5. **Keyless deploy and Drive API:** paste the Cloud Shell commands under
+   "Deploying to Firebase" below once. They let GitHub deploy without a key file and turn
+   on the Google Drive API for Save to Drive. The first Save to Drive asks you to allow
+   access to files the app creates.
 6. **Old local charts (optional):** on the computer that ran the old local app, run
    `python api/scripts/export_charts.py`, then in the app go to Learning library >
    Import charts and pick the `charts.json` it wrote.
@@ -69,16 +70,42 @@ reference; §2 there describes the current Firebase setup.
 
 The workflow [.github/workflows/firebase-deploy.yml](.github/workflows/firebase-deploy.yml)
 builds `web/` and deploys Hosting plus the Firestore rules on every push to `main` (or by
-hand from the Actions tab). It needs one repository secret:
+hand from the Actions tab).
 
-- `FIREBASE_SERVICE_ACCOUNT`: in Google Cloud console > IAM & Admin > Service accounts,
-  create a service account (for example `github-deploy`) with the **Firebase Admin**
-  role, create a JSON key for it, and paste the whole JSON into GitHub > Settings >
-  Secrets and variables > Actions > New repository secret.
+**Keyless deploy access (one time).** GitHub Actions signs in to Google Cloud with its own
+short-lived token (Workload Identity Federation), so there is no key file and no GitHub
+secret. Open Cloud Shell (the `>_` button at the top of https://console.cloud.google.com,
+signed in as the project owner, project `astrokarma-c03bb`) and paste this once:
 
-Without the secret the workflow still builds, and skips the deploy with a warning.
+```sh
+PROJECT=astrokarma-c03bb
+REPO=sandeep23785/AstroKarma
+SA=github-deploy@$PROJECT.iam.gserviceaccount.com
+gcloud config set project $PROJECT
+gcloud services enable iam.googleapis.com iamcredentials.googleapis.com sts.googleapis.com drive.googleapis.com
+gcloud iam service-accounts create github-deploy --display-name="GitHub deploy"
+for ROLE in roles/firebase.admin roles/serviceusage.serviceUsageConsumer; do
+  gcloud projects add-iam-policy-binding $PROJECT --member="serviceAccount:$SA" --role=$ROLE --condition=None --quiet
+done
+gcloud iam workload-identity-pools create github --location=global --display-name="GitHub"
+gcloud iam workload-identity-pools providers create-oidc astrokarma --location=global \
+  --workload-identity-pool=github --display-name="AstroKarma repo" \
+  --issuer-uri="https://token.actions.githubusercontent.com" \
+  --attribute-mapping="google.subject=assertion.sub,attribute.repository=assertion.repository,attribute.ref=assertion.ref" \
+  --attribute-condition="assertion.repository=='$REPO' && assertion.ref=='refs/heads/main'"
+NUM=$(gcloud projects describe $PROJECT --format='value(projectNumber)')
+gcloud iam service-accounts add-iam-policy-binding $SA --role=roles/iam.workloadIdentityUser \
+  --member="principalSet://iam.googleapis.com/projects/$NUM/locations/global/workloadIdentityPools/github/attribute.repository/$REPO"
+```
+
+This also turns on the Google Drive API that Save to Drive uses. Only workflow runs on
+`main` of `sandeep23785/AstroKarma` can use the `github-deploy` account. The workflow
+expects project number `278383659559` (the last command prints the same number as `NUM`;
+if it differs, update `WIF_PROVIDER` in the workflow). If the repository is renamed or
+moved, change `REPO` and run the provider and binding lines again.
+
 To deploy by hand instead: `npm i -g firebase-tools`, `firebase login`,
-`cd web && npm run build && cd ..`, `firebase deploy --only hosting,firestore`.
+`cd web && npm run build && cd ..`, `firebase deploy --only hosting,firestore:rules`.
 
 The live site is https://astrokarma-c03bb.web.app once deployed.
 
