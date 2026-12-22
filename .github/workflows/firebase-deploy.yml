@@ -1,22 +1,27 @@
 name: Deploy to Firebase
 
-# Builds the web app and deploys Firebase Hosting and the Firestore rules for project
-# astrokarma-c03bb after every push to main, or by hand from the Actions tab.
+# Every push and pull request: builds the web app and runs the Claude connector's tests.
+# On main (or by hand from the Actions tab), also deploys to project astrokarma-c03bb:
+# Hosting and the Firestore rules always, and the connector (the `mcp` Cloud Function,
+# functions/README.md) once the repository variable MCP_CONNECTOR is "on". Until then
+# the app deploys without the connector, exactly as before.
+#
 # Signs in to Google Cloud with GitHub's own short-lived token (Workload Identity
 # Federation), so no key file or secret is stored anywhere. One-time Google Cloud
-# setup: README.md > "Deploying to Firebase".
+# setup: README.md > "Deploying to Firebase"; the connector needs the Blaze plan and a
+# few more roles: functions/README.md.
 
 on:
   push:
     branches: [main]
+  pull_request:
   workflow_dispatch:
 
 permissions:
   contents: read
-  id-token: write # lets the job ask GitHub for the token that Google Cloud trusts
 
 concurrency:
-  group: firebase-deploy
+  group: firebase-deploy-${{ github.ref }}
   cancel-in-progress: false
 
 env:
@@ -26,7 +31,7 @@ env:
   DEPLOY_SA: github-deploy@astrokarma-c03bb.iam.gserviceaccount.com
 
 jobs:
-  deploy:
+  test:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
@@ -35,9 +40,49 @@ jobs:
         with:
           node-version: 22
           cache: npm
-          cache-dependency-path: web/package-lock.json
+          cache-dependency-path: |
+            web/package-lock.json
+            functions/package-lock.json
 
-      - name: Install, type-check and build
+      - uses: actions/setup-java@v5 # for the Firestore emulator
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Install, type-check and build the web app
+        working-directory: web
+        run: npm ci && npm run build
+
+      - run: npm ci --prefix functions
+      - run: npm install -g firebase-tools@15
+
+      - name: Connector tests (Firestore emulator)
+        run: npm test --prefix functions
+
+  deploy:
+    needs: test
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write # lets the job ask GitHub for the token that Google Cloud trusts
+    env:
+      MCP_CONNECTOR: ${{ vars.MCP_CONNECTOR }}
+      # Optional repository variables; the mcp function's defaults apply without them.
+      MCP_HOSTS: ${{ vars.MCP_HOSTS }}
+      MCP_CLIENT_HOSTS: ${{ vars.MCP_CLIENT_HOSTS }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            web/package-lock.json
+            functions/package-lock.json
+
+      - name: Install, type-check and build the web app
         working-directory: web
         run: npm ci && npm run build
 
@@ -46,5 +91,19 @@ jobs:
           workload_identity_provider: ${{ env.WIF_PROVIDER }}
           service_account: ${{ env.DEPLOY_SA }}
 
-      - name: Deploy to Firebase
-        run: npx --yes firebase-tools@14 deploy --only hosting,firestore:rules --project "$PROJECT" --non-interactive
+      - run: npm install -g firebase-tools@15
+
+      - name: Deploy the app and the connector
+        if: env.MCP_CONNECTOR == 'on'
+        run: |
+          npm ci --prefix functions
+          printf 'MCP_HOSTS=%s\n' "${MCP_HOSTS:-astrokarma.sidelab.in,astrokarma-c03bb.web.app,astrokarma-c03bb.firebaseapp.com}" > "functions/.env.$PROJECT"
+          printf 'MCP_CLIENT_HOSTS=%s\n' "${MCP_CLIENT_HOSTS:-claude.ai,claude.com}" >> "functions/.env.$PROJECT"
+          firebase deploy --only hosting,functions,firestore:rules --project "$PROJECT" --non-interactive --force
+
+      - name: Deploy the app only (connector not switched on yet)
+        if: env.MCP_CONNECTOR != 'on'
+        run: |
+          echo "::notice::Deploying without the Claude connector: set the repository variable MCP_CONNECTOR to on to deploy it (functions/README.md)."
+          node scripts/firebase-app-only.mjs
+          firebase deploy --config firebase.app-only.json --only hosting,firestore:rules --project "$PROJECT" --non-interactive

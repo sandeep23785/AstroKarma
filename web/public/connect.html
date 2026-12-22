@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>Connect Claude · Astro Karma</title>
+  <!--
+    The sign-in page for Claude's Astro Karma connector (functions/README.md).
+    /oauth/authorize sends the browser here with ?request=<id>. The owner
+    signs in with Google through Firebase Auth, the same as the app, then
+    allows or denies. The mcp function checks the account against the app's
+    allowlist and sends the browser back to Claude.
+  -->
+  <style>
+    :root { color-scheme: light; --bg: #fcfaf4; --card: #fff; --text: #2c2820; --muted: #978b73; --line: #e6dcc6; --accent: #a8742b; --on-accent: #fffaf0; --err: #b0492b; }
+    body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+    .connect { max-width: 440px; margin: 12vh auto 0; padding: 0 20px; }
+    .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 28px 24px; }
+    h1 { font-size: 20px; margin: 0 0 12px; color: var(--accent); }
+    p { color: var(--muted); margin: 0 0 16px; }
+    strong { color: var(--text); }
+    .actions { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 20px; }
+    button { font: inherit; padding: 9px 16px; border-radius: 9px; border: 1px solid var(--line); background: transparent; color: var(--text); cursor: pointer; }
+    button.primary { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
+    button.quiet { border-color: transparent; color: var(--muted); }
+    button:disabled { opacity: .5; cursor: default; }
+    .error { color: var(--err); }
+  </style>
+</head>
+<body>
+  <main class="connect">
+    <div class="card" aria-live="polite">
+      <h1>Connect Claude to Astro Karma</h1>
+      <p id="message">Loading…</p>
+      <div class="actions" id="actions"></div>
+    </div>
+  </main>
+  <script type="module">
+    const SDK = 'https://www.gstatic.com/firebasejs/13.5.0/';
+    const message = document.getElementById('message');
+    const actions = document.getElementById('actions');
+    const requestId = new URLSearchParams(location.search).get('request') || '';
+    const LOCAL = location.hostname === 'localhost' || location.hostname === '127.0.0.1';
+    let about = null;
+    let auth = null;
+    let A = null;
+
+    function show(content, isError) {
+      message.textContent = '';
+      message.className = isError ? 'error' : '';
+      if (typeof content === 'string') message.textContent = content;
+      else message.appendChild(content);
+      actions.textContent = '';
+    }
+
+    function button(label, cls, onClick) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = cls || '';
+      b.textContent = label;
+      b.addEventListener('click', () => {
+        actions.querySelectorAll('button').forEach((x) => { x.disabled = true; });
+        onClick();
+      });
+      actions.appendChild(b);
+    }
+
+    function strong(text) {
+      const s = document.createElement('strong');
+      s.textContent = text;
+      return s;
+    }
+
+    async function post(path, body) {
+      const res = await fetch(path, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body)
+      });
+      const out = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(out.error_description || out.error || 'The server answered ' + res.status + '.');
+      return out;
+    }
+
+    function leave(out) {
+      show('Returning to ' + about.client_name + '…');
+      location.replace(out.redirect);
+    }
+
+    function fail(err) {
+      show((err && err.message) || 'Something went wrong. Start again from Claude.', true);
+    }
+
+    function provider() {
+      const google = new A.GoogleAuthProvider();
+      google.setCustomParameters({ prompt: 'select_account' });
+      return google;
+    }
+
+    async function signIn() {
+      try {
+        await A.signInWithPopup(auth, provider());
+        render();
+      } catch (err) {
+        const code = err && err.code;
+        if (code === 'auth/popup-blocked' || code === 'auth/operation-not-supported-in-this-environment') {
+          // Elsewhere browsers that block third-party storage lose the sign-in.
+          if (location.host === auth.config.authDomain) return A.signInWithRedirect(auth, provider());
+          return fail(new Error('Your browser blocked the Google sign-in window. Allow pop-ups for this site, then reload.'));
+        }
+        if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') return render();
+        fail(err);
+      }
+    }
+
+    /** Signed out: offer Google sign-in. Signed in: offer Allow and Deny. */
+    function render() {
+      const user = auth.currentUser;
+      const text = document.createDocumentFragment();
+      text.appendChild(strong(about.client_name));
+      text.appendChild(document.createTextNode(' (' + about.client_host + ') wants to read and change your Astro Karma charts and notes. '));
+      if (!user) {
+        text.appendChild(document.createTextNode('Sign in with the Google account you use for Astro Karma.'));
+        show(text);
+        button('Sign in with Google', 'primary', signIn);
+        button('Cancel', 'quiet', deny);
+        return;
+      }
+      text.appendChild(document.createTextNode('You are signed in as '));
+      text.appendChild(strong(user.email || 'this account'));
+      text.appendChild(document.createTextNode('. After you allow it, you go back to ' + about.redirect_host + '.'));
+      show(text);
+      button('Allow', 'primary', allow);
+      button('Deny', '', deny);
+      button('Use another account', 'quiet', () => A.signOut(auth).then(signIn, fail));
+    }
+
+    async function allow() {
+      show('Checking your account…');
+      try {
+        const idToken = await auth.currentUser.getIdToken(true);
+        leave(await post('/oauth/approve', { request: requestId, idToken }));
+      } catch (err) { fail(err); }
+    }
+
+    async function deny() {
+      show('Cancelling…');
+      try { leave(await post('/oauth/deny', { request: requestId })); } catch (err) { fail(err); }
+    }
+
+    (async () => {
+      const res = await fetch('/oauth/request?request=' + encodeURIComponent(requestId));
+      const out = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(out.error_description || 'This sign-in link is not valid. Start again from Claude.');
+      about = out;
+
+      const cfg = await fetch('/__/firebase/init.json', { cache: 'no-store' });
+      if (!cfg.ok) throw new Error('Could not load the Firebase settings (' + cfg.status + ').');
+      const config = await cfg.json();
+
+      const [appMod, authMod] = await Promise.all([import(SDK + 'firebase-app.js'), import(SDK + 'firebase-auth.js')]);
+      A = authMod;
+      auth = A.getAuth(appMod.initializeApp(config));
+      if (LOCAL) A.connectAuthEmulator(auth, 'http://' + location.hostname + ':9099', { disableWarnings: true });
+      const stop = A.onAuthStateChanged(auth, () => { stop(); render(); });
+    })().catch(fail);
+  </script>
+</body>
+</html>
