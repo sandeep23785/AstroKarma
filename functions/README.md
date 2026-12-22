@@ -71,8 +71,9 @@ matches one.
 
 Deploys run from GitHub Actions (`.github/workflows/firebase-deploy.yml`):
 every push and pull request builds the app and runs these tests; a push to
-`main` also deploys. Until the repository variable `MCP_CONNECTOR` is `on`,
-the deploy leaves the connector out and deploys the app exactly as before.
+`main` also deploys Hosting, the rules and this function together. Steps 1
+and 2 are done for `astrokarma-c03bb` (22 Dec 2026); they are here in case
+the project is ever set up again.
 
 1. **Blaze plan.** Cloud Functions need the pay-as-you-go Blaze plan.
    Firebase console → project `astrokarma-c03bb` → Usage and billing →
@@ -90,15 +91,14 @@ the deploy leaves the connector out and deploys the app exactly as before.
                roles/artifactregistry.admin roles/serviceusage.serviceUsageAdmin; do
      gcloud projects add-iam-policy-binding $PROJECT --member="serviceAccount:$SA" --role=$ROLE --condition=None --quiet
    done
+   gcloud services enable cloudfunctions.googleapis.com cloudbuild.googleapis.com artifactregistry.googleapis.com \
+     run.googleapis.com eventarc.googleapis.com pubsub.googleapis.com --project=$PROJECT
    ```
 
-3. **Switch it on.** Repository → Settings → Secrets and variables → Actions
-   → Variables → New repository variable: `MCP_CONNECTOR` = `on`. It is not a
-   secret; it only tells the deploy to include the function.
-4. **Deploy.** Merge to `main`, or Actions → Deploy to Firebase → Run
-   workflow. The first function deploy turns on the APIs it needs; if it stops
-   on a missing permission or API, the log names it.
-5. **Add the connector.** claude.ai → Customize → Connectors → Add custom
+3. **Deploy.** Merge to `main`, or Actions → Deploy to Firebase → Run
+   workflow. If a deploy stops on a missing permission or API, the log names
+   it.
+4. **Add the connector.** claude.ai → Customize → Connectors → Add custom
    connector. Name `Astro Karma`, URL `https://astrokarma.sidelab.in/mcp`.
    For sign-in choose OAuth with Claude's published identity (or leave the
    advanced fields empty) → Add → Connect. Sign in with Google on the page

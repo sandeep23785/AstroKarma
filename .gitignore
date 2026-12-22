@@ -40,5 +40,3 @@ Thumbs.db
 .idea/
 .vscode/
 
-# Written by scripts/firebase-app-only.mjs during deploys
-firebase.app-only.json
