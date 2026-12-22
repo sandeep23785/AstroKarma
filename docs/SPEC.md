@@ -22,6 +22,44 @@ database.
 
 ## 2. Architecture
 
+### Current: Firebase (Dec 2026)
+
+The app now runs entirely on Firebase project **`astrokarma-c03bb`**, with no server of
+its own:
+
+```
+┌──────────────────────────────┐   Firebase JS SDK   ┌──────────────────────────────┐
+│ Web client (React SPA, PWA)  │ ──────────────────▶ │ Firebase Auth (Google)       │
+│ Firebase Hosting             │                     ├──────────────────────────────┤
+│ - 4 screens, SVG chart       │ ──────────────────▶ │ Cloud Firestore              │
+│ - notes editor               │                     │ users/{uid}/charts/{chartId} │
+│ - Word export (client)       │                     │ (rules: owner + allowlist)   │
+│ - Save to Drive (client)     │ ──── Drive API ───▶ │ Google Drive (drive.file)    │
+└──────────────────────────────┘                     └──────────────────────────────┘
+```
+
+- **Data:** Cloud Firestore is the source of truth. One document per chart at
+  `users/{uid}/charts/{chartId}` with the note inside it; `users/{uid}` holds
+  `{seeded: true}` once the sample charts were added. Firestore can't nest arrays, so
+  `houses` (and each varga's houses) are stored as `[{p: ["Su","Me"]}, …]` (12 entries)
+  and converted in `web/src/lib/chartsDb.ts`.
+- **Auth:** Firebase Auth with Google sign-in. Access is limited by `firestore.rules`: an
+  account sees only its own data, and only once an `allowlist/{uid}` document exists
+  (added by hand in the console; the app shows the uid to add).
+- **Save to Drive:** done in the browser. The first save in a session opens a Google
+  popup asking for the `drive.file` scope; the access token stays in memory for about an
+  hour and the `.doc` is uploaded to `Astro Karma/charts` in the user's Drive.
+- **Firebase Storage is not used:** nothing is kept as a file; the Word export downloads
+  or goes to Drive.
+- **Hosting/deploy:** `firebase.json` serves `web/dist` as an SPA; the GitHub Actions
+  workflow `.github/workflows/firebase-deploy.yml` builds and deploys Hosting plus the
+  Firestore rules on every push to `main`.
+- **The FastAPI backend (`api/`) is no longer used by the web app.** It is kept for the
+  dormant Swiss Ephemeris chart generation; re-enabling generation later would mean
+  hosting that code (Cloud Run) or porting it.
+
+### Original plan (AWS, superseded)
+
 ```
 ┌──────────────────────────┐      HTTPS/JSON      ┌───────────────────────────┐
 │  Web client (React SPA)  │  ─────────────────▶  │   API (FastAPI, Python)   │
@@ -147,6 +185,11 @@ api/
 
 ## 5. Data model
 
+> **Now Firestore** (see §2 "Current: Firebase"). The tables below are the original
+> Postgres/SQLite model; the chart document keeps the same fields (`name`, `date`,
+> `place`, `ascSign`, `houses`, `computed`, `positions`, `vargas`, `note`, `savedAt`,
+> `createdAt`, `updatedAt`).
+
 Postgres tables. (`houses`/positions stored as JSONB for flexibility; one row per chart.)
 
 ### `users`
@@ -211,6 +254,9 @@ Mars in the 7th"). Notes stay free-form; flashcards are derived from them by Cla
 
 ## 6. API surface
 
+> **Not used by the web app any more** (it talks to Firestore directly). Kept as the
+> reference for the FastAPI backend in `api/`.
+
 All routes under `/api`, JSON, require `Authorization: Bearer <jwt>` except auth endpoints.
 
 | Method | Path | Purpose |
@@ -237,6 +283,9 @@ save, not Google Drive. A real Drive/S3 *backup export* is a separate later feat
 ---
 
 ## 7. Auth
+
+> **Now:** Firebase Auth (Google sign-in) plus Firestore rules that require an
+> `allowlist/{uid}` document. The JWT flow below was the FastAPI backend's.
 
 - **Google OAuth** sign-in (single owner). Flow: client gets consent URL → user approves →
   callback exchanges code, backend verifies the Google ID token, finds/creates the single
@@ -277,10 +326,10 @@ No backend involved. (Later: optional server-side email of the export via SES.)
 
 > **Status (current):** Phases 0–3 are built and verified locally. A product decision since
 > then: **chart generation (Swiss Ephemeris) is disabled in the UI** and charts are placed
-> **manually for every varga (D1–D60)** — stored in `charts.vargas`. The ephemeris backend
-> (`/api/generate`, `app/astro`) remains intact but dormant. **Google Drive is not yet
-> integrated** — "Save to Drive" persists notes to the DB; real Drive sync is backlog.
-> Local API runs on **port 8077** (8000 is commonly taken); the launcher starts both tiers.
+> **manually for every varga (D1–D60)** — stored in `vargas`. The ephemeris backend
+> (`/api/generate`, `app/astro`) remains intact but dormant. **Phase 4 moved the app to
+> Firebase** (Firestore + Google sign-in + Hosting); Save to Drive now uploads the `.doc`
+> from the browser. The launcher runs only the web app.
 
 **Phase 0 — Scaffold** ✅
 - Init `web/` (Vite React TS) and `api/` (FastAPI). Drop in design tokens, fonts, base
@@ -300,24 +349,30 @@ No backend involved. (Later: optional server-side email of the export via SES.)
   verified. Superseded by **manual per-varga placement** (`charts.vargas`); the ephemeris
   code is kept dormant for later re-enable (or a future hosted-API provider).
 
-**Phase 4 — Deploy on AWS**
-- Web → S3 + CloudFront; api → ECR + App Runner; DB → RDS Postgres; secrets → SSM;
-  region `ap-south-1`. Custom domain + HTTPS. PWA verified on mobile.
+**Phase 4 — Deploy on Firebase** *(in progress, Dec 2026; replaces the AWS plan)*
+- Data moved to Cloud Firestore, sign-in to Firebase Auth (Google), Save to Drive moved
+  into the browser, Hosting + Firestore rules deployed by GitHub Actions. Project
+  `astrokarma-c03bb`. Setup steps are in the README. *(Original plan: S3 + CloudFront,
+  App Runner, RDS in `ap-south-1`.)*
 
 **Phase 5 — AI flashcards + richer Learning Library**
 - `/charts/{id}/flashcards` calls Claude with note + chart context → structured cards →
   `flashcards` table. Library screen aggregates/queries real cards; add a review mode.
 
 **Later / backlog**
-- **Google Drive sync** (OAuth Drive scope + upload endpoint + token storage) to make
-  "Save to Drive" real; until then notes save to the DB. Optionally a hosted ephemeris
+- ~~Google Drive sync~~ done in Phase 4 (browser upload, `drive.file`). Optionally a hosted ephemeris
   provider (e.g. freeastrologyapi) behind `/api/generate` to re-enable auto-generation.
 - Real voice dictation (Web Speech API replacing the simulated stream); S3 backup export;
   SES email export; dashas/transits.
 
 ---
 
-## 11. Cost (personal scale, ap-south-1)
+## 11. Cost
+
+**Now (Firebase):** expected **₹0** for one person. Hosting, Auth and Firestore all fit
+the free Spark plan (Firestore free tier: 50k reads and 20k writes a day, 1 GiB stored).
+
+*Original AWS estimate:*
 
 Rough fixed floor ~**$20–35/month**: RDS `db.t4g.micro` + App Runner minimum + small
 S3/CloudFront. Claude flashcard calls are pay-per-use and negligible for one user.

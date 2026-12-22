@@ -1,3 +1,5 @@
+import { ImportCharts } from '../components/ImportCharts'
+
 // Illustrative content for now. In Phase 5 this aggregates real saved data
 // (AI-generated flashcards) queried by planet/house/sign/tag. See docs/SPEC.md §10.
 const LIBRARY_CARDS = [
@@ -82,6 +84,7 @@ export function LibraryScreen() {
             </div>
           ))}
         </div>
+        <ImportCharts />
       </div>
     </div>
   )

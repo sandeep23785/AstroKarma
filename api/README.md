@@ -1,5 +1,12 @@
 # api/ — Backend (Python + FastAPI)
 
+> **Not used by the web app any more (Dec 2026).** Astro Karma now runs on Firebase:
+> the web app reads and writes Cloud Firestore directly and signs in with Firebase Auth.
+> This folder is kept for the dormant Swiss Ephemeris chart generation and for
+> `scripts/export_charts.py`, which exports charts from the old local SQLite database
+> (`api/astrokarma.db`) to a `charts.json` you can import in the app (Learning library >
+> Import charts).
+
 Handles auth, geocoding, chart generation (Swiss Ephemeris), chart/notes CRUD over
 Postgres, and (later) AI flashcard generation via Claude. See
 [../docs/SPEC.md](../docs/SPEC.md) §4–§8 for the data model, API surface, and ephemeris

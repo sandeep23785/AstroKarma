@@ -1,7 +1,7 @@
 import { create } from 'zustand'
 import type { Chart, ChartPositions, VargaChart } from '../types'
 import type { PlanetCode } from '../lib/astro'
-import { api } from '../lib/api'
+import * as chartsDb from '../lib/chartsDb'
 
 export const emptyHouses = (): PlanetCode[][] => Array.from({ length: 12 }, () => [])
 
@@ -28,41 +28,45 @@ interface ChartsState {
   deleteChart: (id: string) => Promise<string | null> // returns next chart id (or null)
   setNote: (id: string, text: string) => void // optimistic, local-only until saveNote
   saveNote: (id: string) => Promise<void>
+  importCharts: (entries: Chart[]) => Promise<number>
+  reset: () => void
 }
 
-// The backend (Postgres/SQLite) is the source of truth; this store is the in-memory
-// cache hydrated by load() and kept in sync by the mutating actions.
+// Firestore is the source of truth; this store is the in-memory cache hydrated by
+// load() and kept in sync by the mutating actions.
 export const useCharts = create<ChartsState>((set, get) => ({
   charts: [],
   loaded: false,
   error: null,
 
   load: async () => {
-    const charts = await api.get<Chart[]>('/api/charts')
+    const charts = await chartsDb.listCharts()
     set({ charts, loaded: true, error: null })
   },
 
   getChart: (id) => get().charts.find((c) => c.id === id),
 
   addChart: async (d) => {
-    const c = await api.post<Chart>('/api/charts', d)
+    const c = await chartsDb.createChart(d)
     set((s) => ({ charts: [c, ...s.charts] }))
     return c.id
   },
 
   updateChart: async (id, d) => {
-    const c = await api.put<Chart>(`/api/charts/${id}`, d)
+    const c = await chartsDb.updateChart(id, d)
     set((s) => ({ charts: s.charts.map((x) => (x.id === id ? c : x)) }))
   },
 
   duplicateChart: async (id) => {
-    const c = await api.post<Chart>(`/api/charts/${id}/duplicate`)
+    const src = get().getChart(id)
+    if (!src) return null
+    const c = await chartsDb.duplicateChart(src)
     set((s) => ({ charts: [c, ...s.charts] }))
     return c.id
   },
 
   deleteChart: async (id) => {
-    await api.del(`/api/charts/${id}`)
+    await chartsDb.deleteChart(id)
     const remaining = get().charts.filter((c) => c.id !== id)
     set({ charts: remaining })
     return remaining[0]?.id ?? null
@@ -76,9 +80,17 @@ export const useCharts = create<ChartsState>((set, get) => ({
 
   saveNote: async (id) => {
     const body = get().getChart(id)?.notes.whole ?? ''
-    const c = await api.put<Chart>(`/api/charts/${id}/note`, { body })
+    const c = await chartsDb.saveNote(id, body)
     set((s) => ({ charts: s.charts.map((x) => (x.id === id ? c : x)) }))
   },
+
+  importCharts: async (entries) => {
+    const n = await chartsDb.importCharts(entries)
+    await get().load()
+    return n
+  },
+
+  reset: () => set({ charts: [], loaded: false, error: null }),
 }))
 
 export function relativeTime(ts: number | null): string | null {

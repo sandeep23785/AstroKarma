@@ -7,10 +7,9 @@ import { HomeScreen } from './app/HomeScreen'
 import { CreateScreen } from './app/CreateScreen'
 import { ChartScreen } from './app/ChartScreen'
 import { LibraryScreen } from './app/LibraryScreen'
-import { ensureAuth } from './lib/api'
+import { initFirebase, onUser, signInWithGoogle, signOut } from './lib/firebase'
+import { ensureSamples, isAllowed } from './lib/chartsDb'
 import { useCharts } from './store/useCharts'
-
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
 function CenterMessage({ children }: { children: React.ReactNode }) {
   return (
@@ -31,43 +30,132 @@ function CenterMessage({ children }: { children: React.ReactNode }) {
   )
 }
 
+const btnStyle: React.CSSProperties = {
+  marginTop: 16,
+  border: 'none',
+  background: 'var(--accent)',
+  color: 'var(--on-accent)',
+  fontSize: 13.5,
+  fontWeight: 600,
+  padding: '10px 18px',
+  borderRadius: 9,
+  cursor: 'pointer',
+}
+
+const linkBtnStyle: React.CSSProperties = {
+  marginTop: 12,
+  border: 'none',
+  background: 'transparent',
+  color: 'var(--sub-text)',
+  fontSize: 12.5,
+  textDecoration: 'underline',
+  cursor: 'pointer',
+}
+
+type Phase =
+  | { kind: 'starting' }
+  | { kind: 'signedOut' }
+  | { kind: 'notAllowed'; uid: string; email: string | null }
+  | { kind: 'loading' }
+  | { kind: 'ready' }
+  | { kind: 'error'; message: string }
+
 export function App() {
-  const loaded = useCharts((s) => s.loaded)
-  const [error, setError] = useState<string | null>(null)
+  const [phase, setPhase] = useState<Phase>({ kind: 'starting' })
 
   useEffect(() => {
+    let unsub: (() => void) | undefined
     let cancelled = false
     ;(async () => {
-      // The backend may still be warming up when launched together; retry briefly.
-      for (let attempt = 0; attempt < 6; attempt++) {
-        try {
-          await ensureAuth()
-          await useCharts.getState().load()
-          return
-        } catch (e) {
-          if (cancelled) return
-          if (attempt === 5) setError((e as Error).message)
-          else await sleep(800)
-        }
+      try {
+        await initFirebase()
+      } catch (e) {
+        if (!cancelled) setPhase({ kind: 'error', message: (e as Error).message })
+        return
       }
+      if (cancelled) return
+      unsub = onUser(async (user) => {
+        if (!user) {
+          useCharts.getState().reset()
+          setPhase({ kind: 'signedOut' })
+          return
+        }
+        setPhase({ kind: 'loading' })
+        try {
+          if (!(await isAllowed())) {
+            setPhase({ kind: 'notAllowed', uid: user.uid, email: user.email })
+            return
+          }
+          await ensureSamples()
+          await useCharts.getState().load()
+          setPhase({ kind: 'ready' })
+        } catch (e) {
+          setPhase({ kind: 'error', message: (e as Error).message })
+        }
+      })
     })()
     return () => {
       cancelled = true
+      unsub?.()
     }
   }, [])
 
-  if (error) {
+  const doSignIn = async () => {
+    try {
+      await signInWithGoogle()
+    } catch (e) {
+      const msg = (e as Error).message
+      if (!/popup-closed|cancelled-popup/.test(msg)) setPhase({ kind: 'error', message: msg })
+    }
+  }
+
+  if (phase.kind === 'error') {
     return (
       <CenterMessage>
-        Can't reach the Astro Karma API. Make sure the backend is running on{' '}
-        <code>localhost:8000</code>.
+        Something went wrong while connecting to Astro Karma's database.
         <br />
-        <span style={{ fontSize: 12 }}>({error})</span>
+        <span style={{ fontSize: 12 }}>({phase.message})</span>
+        <br />
+        <button style={btnStyle} onClick={() => window.location.reload()}>
+          Try again
+        </button>
       </CenterMessage>
     )
   }
 
-  if (!loaded) {
+  if (phase.kind === 'signedOut') {
+    return (
+      <CenterMessage>
+        <div style={{ fontFamily: 'var(--font-head)', fontSize: 24, color: 'var(--ink)' }}>Astro Karma</div>
+        <div style={{ marginTop: 8 }}>Sign in with your Google account to open your charts.</div>
+        <button style={btnStyle} onClick={doSignIn}>
+          Sign in with Google
+        </button>
+      </CenterMessage>
+    )
+  }
+
+  if (phase.kind === 'notAllowed') {
+    return (
+      <CenterMessage>
+        {phase.email ?? 'This account'} isn't allowed to use this Astro Karma yet.
+        <div style={{ marginTop: 10, fontSize: 12.5 }}>
+          To allow it, open Firestore in the Firebase console and add a document to the{' '}
+          <code>allowlist</code> collection with this ID:
+        </div>
+        <code style={{ display: 'block', marginTop: 8, fontSize: 13, userSelect: 'all' }}>{phase.uid}</code>
+        <button style={btnStyle} onClick={() => window.location.reload()}>
+          I've added it
+        </button>
+        <br />
+        <button style={linkBtnStyle} onClick={() => signOut()}>
+          Use another account
+        </button>
+      </CenterMessage>
+    )
+  }
+
+  if (phase.kind !== 'ready') {
     return <CenterMessage>Loading your charts…</CenterMessage>
   }
 

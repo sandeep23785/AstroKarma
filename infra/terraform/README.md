@@ -1,5 +1,8 @@
 # infra/terraform/ — Cloud (AWS, Terraform)
 
+> **Superseded (Dec 2026):** Astro Karma is hosted on Firebase instead (project
+> `astrokarma-c03bb`; see `firebase.json` and the README). This AWS plan was never built.
+
 Infrastructure as code for Astro Karma on AWS, region **`ap-south-1` (Mumbai)**. See
 [../../docs/SPEC.md](../../docs/SPEC.md) §2 and §10–§11 for the architecture and cost.
 

@@ -17,9 +17,10 @@ Screen snapshots: [`design/reference/screens/`](../design/reference/screens/) �
 > - **Auto-generate (Swiss Ephemeris) is disabled in the UI.** The "Generate automatically"
 >   panel is removed for now; the backend ephemeris code (`/api/generate`) is dormant but
 >   intact for later re-enable.
-> - **Google Drive is not integrated.** "Save to Drive" and "Connected to Google Drive" are
->   prototype labels; saving persists the note to the **database** (`PUT /api/charts/{id}/note`).
->   Real Drive sync is a future feature. See the §Notes panel and §Top bar notes below.
+> - **Save to Drive works** (Firebase build, Dec 2026). It saves the note to Firestore, then
+>   uploads the chart's `.doc` to `Astro Karma/charts` in Google Drive; the first save in a
+>   session opens a Google popup for Drive access. "Connect Google Drive" in the top bar
+>   does the same popup. A Google sign-in screen comes before the app.
 
 ---
 
@@ -80,8 +81,8 @@ Screen snapshots: [`design/reference/screens/`](../design/reference/screens/) �
 (success dot, hidden on mobile) · `⤓ Export .doc` (**chart screen only**, `surface-2`
 button) · `＋ Add chart` (accent button). On mobile the last two collapse to `⤓` / `＋`.
 
-> **Current build:** the "● Connected to Google Drive" text is a static placeholder — there
-> is no Drive connection yet. Keep it as-is or hide it until Drive is implemented.
+> **Current build:** shows "Connect Google Drive" until Drive access was granted in this
+> browser session (about an hour), then "● Connected to Google Drive".
 
 > The astral-spark logo is an inline SVG: a 4-point star inside a thin ring, accent
 > `#A8742B`. Markup is in `Nakshatra.dc.html` (top-bar block) — reuse it.
@@ -192,10 +193,8 @@ if cramped on desktop) + **right notes panel** (392px, collapsible).
     placeholder "Write what you notice about this chart…". One note per chart.
   - Footer: save-status dot + label — "Saved to Drive · `<relative time>`" (success dot)
     or "Unsaved — not on Drive yet" (warn dot) — and a **Save to Drive** accent button.
-    > **Current build:** this saves the note **to the database** (`PUT /api/charts/{id}/note`),
-    > **not** Google Drive — the "Drive" wording is a placeholder. Until Drive is integrated,
-    > the honest labels would be **Save** / "Saved · `<time>`" / "Unsaved". Real Drive sync
-    > needs Google OAuth (Drive scope) + an upload endpoint + token storage.
+    > **Current build:** saves the note to Firestore, then uploads the `.doc` to Google
+    > Drive. "Saved · `<time>`" reflects the note save.
 - **Collapsed state (desktop)** — when notes are closed, a 46px vertical rail labeled
   "‹ Notes" (vertical text) lets the user reopen; the chart column takes the freed width.
 - **Dictation** — prototype simulates a speech-to-text stream (~230ms/word) into the note.
