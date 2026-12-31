@@ -122,6 +122,7 @@ and tests: [functions/README.md](functions/README.md).
 ```
 AstroKarma/
 ├── README.md                  ← you are here
+├── CLAUDE.md                  ← how Claude works on this app
 ├── firebase.json              ← Firebase Hosting + Firestore config
 ├── .firebaserc                ← default project astrokarma-c03bb
 ├── firestore.rules            ← who can read/write what
@@ -132,7 +133,9 @@ AstroKarma/
 ├── docs/
 │   ├── SPEC.md                ← architecture, data model, API, build phases
 │   ├── DESIGN.md              ← design spec: tokens, screens, components, interactions
-│   └── CHART_GEOMETRY.md      ← North-Indian SVG geometry + sign/varga math
+│   ├── CHART_GEOMETRY.md      ← North-Indian SVG geometry + sign/varga math
+│   ├── FEATURES.md            ← finished features, their MCP tools, the count to the next deep review
+│   └── DEEP-REVIEW.md         ← checklist for that review
 └── design/
     └── reference/             ← the original high-fidelity prototype (source of truth for look & behavior)
         ├── Nakshatra.dc.html  ← primary design source (template + logic)
